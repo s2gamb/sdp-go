@@ -41,6 +41,7 @@ type Client struct {
 	Requests      *RequestsService
 	Technicians   *TechniciansService
 	SupportGroups *SupportGroupsService
+	Statuses      *StatusesService
 }
 
 // WithHTTPClient overrides the default http.Client.
@@ -114,6 +115,7 @@ func NewClient(rawBaseURL string, opts ...ClientOption) (*Client, error) {
 	c.Requests = NewRequestsService(c)
 	c.Technicians = NewTechniciansService(c)
 	c.SupportGroups = NewSupportGroupsService(c)
+	c.Statuses = NewStatusesService(c)
 
 	return c, nil
 }
