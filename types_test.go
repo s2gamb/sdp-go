@@ -33,6 +33,37 @@ func TestFlexibleResponseStatus(t *testing.T) {
 	if !objStatus.IsSuccess() {
 		t.Fatal("expected IsSuccess to be true")
 	}
+
+	// Test Case 3: String status_code in both ResponseStatus and ResponseMessage
+	strPayload := `{
+		"status_code": "4000",
+		"status": "failed",
+		"messages": [
+			{"status_code": "4001", "field": "subject", "type": "failed", "message": "Invalid input"},
+			{"status_code": "NON_NUMERIC", "message": "Still decoded"}
+		]
+	}`
+	var strStatus sdp.FlexibleResponseStatus
+	if err := json.Unmarshal([]byte(strPayload), &strStatus); err != nil {
+		t.Fatalf("failed to unmarshal string status_code: %v", err)
+	}
+	if len(strStatus) != 1 || strStatus[0].StatusCode != 4000 || strStatus.IsSuccess() {
+		t.Fatalf("unexpected strStatus: %+v", strStatus)
+	}
+	if len(strStatus[0].Messages) != 2 || strStatus[0].Messages[0].StatusCode != 4001 || strStatus[0].Messages[0].Message != "Invalid input" || strStatus[0].Messages[1].StatusCode != 0 {
+		t.Fatalf("unexpected strStatus messages: %+v", strStatus[0].Messages)
+	}
+}
+
+func TestListInfo_FlexibleStringFields(t *testing.T) {
+	raw := `{"has_more_rows": "true", "start_index": "1", "page": "2", "row_count": "100"}`
+	var li sdp.ListInfo
+	if err := json.Unmarshal([]byte(raw), &li); err != nil {
+		t.Fatalf("failed to unmarshal ListInfo with string fields: %v", err)
+	}
+	if !li.HasMoreRows || li.StartIndex != 1 || li.Page != 2 || li.RowCount != 100 {
+		t.Fatalf("unexpected ListInfo: %+v", li)
+	}
 }
 
 func TestUnmarshalSingleRequestWithCustomUDF(t *testing.T) {

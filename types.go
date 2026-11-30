@@ -1,8 +1,10 @@
 package sdp
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +15,23 @@ type ResponseStatus struct {
 	Messages   []ResponseMessage `json:"messages,omitempty"`
 }
 
+// UnmarshalJSON decodes ResponseStatus while tolerating status_code returned as either
+// a JSON integer (2000) or string ("2000").
+func (s *ResponseStatus) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		StatusCode json.RawMessage   `json:"status_code"`
+		Status     string            `json:"status"`
+		Messages   []ResponseMessage `json:"messages,omitempty"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	s.StatusCode = unmarshalFlexibleInt(raw.StatusCode)
+	s.Status = raw.Status
+	s.Messages = raw.Messages
+	return nil
+}
+
 // ResponseMessage represents error or info messages in ResponseStatus.
 type ResponseMessage struct {
 	StatusCode int    `json:"status_code,omitempty"`
@@ -21,20 +40,52 @@ type ResponseMessage struct {
 	Message    string `json:"message,omitempty"`
 }
 
+// UnmarshalJSON decodes ResponseMessage while tolerating status_code returned as either
+// a JSON integer (4001) or string ("4001").
+func (m *ResponseMessage) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		StatusCode json.RawMessage `json:"status_code"`
+		Field      json.RawMessage `json:"field"`
+		Type       string          `json:"type"`
+		Message    string          `json:"message"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	m.StatusCode = unmarshalFlexibleInt(raw.StatusCode)
+	m.Field = unmarshalFlexibleString(raw.Field)
+	m.Type = raw.Type
+	m.Message = raw.Message
+	return nil
+}
+
+func unmarshalFlexibleInt(raw json.RawMessage) int {
+	s := strings.TrimSpace(unmarshalFlexibleString(raw))
+	if s == "" {
+		return 0
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
 // FlexibleResponseStatus unmarshals both a single status object {"status_code": ...}
 // and an array of status objects [{"status_code": ...}], which SDP alternates between.
 type FlexibleResponseStatus []ResponseStatus
 
 func (f *FlexibleResponseStatus) UnmarshalJSON(data []byte) error {
-	if len(data) == 0 || string(data) == "null" {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		*f = nil
 		return nil
 	}
 
 	// Case 1: JSON array e.g. [{"status_code": 2000, ...}]
-	if data[0] == '[' {
+	if trimmed[0] == '[' {
 		var list []ResponseStatus
-		if err := json.Unmarshal(data, &list); err != nil {
+		if err := json.Unmarshal(trimmed, &list); err != nil {
 			return fmt.Errorf("failed to unmarshal status array: %w", err)
 		}
 		*f = list
@@ -43,7 +94,7 @@ func (f *FlexibleResponseStatus) UnmarshalJSON(data []byte) error {
 
 	// Case 2: Single JSON object e.g. {"status_code": 2000, ...}
 	var single ResponseStatus
-	if err := json.Unmarshal(data, &single); err != nil {
+	if err := json.Unmarshal(trimmed, &single); err != nil {
 		return fmt.Errorf("failed to unmarshal single status: %w", err)
 	}
 	*f = []ResponseStatus{single}
@@ -69,6 +120,30 @@ type ListInfo struct {
 	StartIndex  int  `json:"start_index"`
 	Page        int  `json:"page"`
 	RowCount    int  `json:"row_count"`
+}
+
+// UnmarshalJSON decodes ListInfo while tolerating numeric/boolean fields returned as JSON strings
+// (e.g. "start_index": "1", "row_count": "100", "has_more_rows": "false").
+func (l *ListInfo) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		HasMoreRows json.RawMessage `json:"has_more_rows"`
+		StartIndex  json.RawMessage `json:"start_index"`
+		Page        json.RawMessage `json:"page"`
+		RowCount    json.RawMessage `json:"row_count"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	l.HasMoreRows = unmarshalFlexibleBool(raw.HasMoreRows)
+	l.StartIndex = unmarshalFlexibleInt(raw.StartIndex)
+	l.Page = unmarshalFlexibleInt(raw.Page)
+	l.RowCount = unmarshalFlexibleInt(raw.RowCount)
+	return nil
+}
+
+func unmarshalFlexibleBool(raw json.RawMessage) bool {
+	s := strings.ToLower(strings.TrimSpace(unmarshalFlexibleString(raw)))
+	return s == "true" || s == "1"
 }
 
 // SDPTime captures SDP's timestamp structure where epoch millis is returned as a string or number.
